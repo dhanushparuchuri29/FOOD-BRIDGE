@@ -141,6 +141,9 @@
   });
 
   // ---------- Header ----------
+  // The hero runs underneath the glass bar, so the page needs the bar's real height.
+  const measure = () => document.documentElement.style.setProperty('--top', $('.top').offsetHeight + 'px');
+  measure(); addEventListener('resize', measure); document.fonts?.ready.then(measure);
   const areaSel = $('#area');
   areaSel.innerHTML = Object.keys(AREAS).map((a) => `<option${a === area ? ' selected' : ''}>${a}</option>`).join('');
   areaSel.addEventListener('change', () => { area = areaSel.value; save('area', area); refresh(); if (drawHome) morph(drawHome); });
@@ -182,48 +185,71 @@
     setInterval(() => { const live = new Set(all().map((l) => l.id)); if ($$('#grid [data-open]').some((b) => !live.has(b.dataset.open))) morph(drawHome); }, 5000);
     if (state.q) $('#food').scrollIntoView();
 
-    // Hero menu: one dish at a time, with steam. Dishes that run out drop off.
-    const dishes = ['s1', 's9', 's4'].map(find).filter((l) => l && l.left > 0);
-    const copy = $('#copy'), tabs = $('#tabs'), media = $('#media');
-    let now = -1, many = 1, auto = !calm;
-    if (dishes.length) {
-      media.innerHTML = dishes.map((l) => `<img src="${src(l.img, 1600)}" alt="">`).join('');
-      tabs.innerHTML = dishes.map((l, i) => `<button type="button" data-tab="${i}">${esc(l.name.replace('Vegetable ', '').replace(/^./, (c) => c.toUpperCase()))}</button>`).join('') + '<i></i>';
-      const line = () => {
-        const b = $(`[data-tab="${now}"]`), box = tabs.getBoundingClientRect(), r = b.getBoundingClientRect();
-        $('i', tabs).style.transform = `translateX(${r.left - box.left}px) scaleX(${r.width})`;
-      };
-      const show = (i) => {
-        now = (i + dishes.length) % dishes.length; many = 1;
-        const l = dishes[now];
-        $$('img', media).forEach((m, k) => m.classList.toggle('on', k === now));
-        $$('button', tabs).forEach((b, k) => b.setAttribute('aria-pressed', k === now));
-        copy.classList.remove('in');
-        copy.innerHTML = `<h1>Surplus food near you, free or a quarter of the menu price</h1><h2>${esc(l.name)}</h2><p class="about">${esc(l.about)}</p>
-          <p class="big">${l.type === 'sell' ? `${rupees(l.pay)} <s>${rupees(l.price)}</s>` : 'Free'}</p>${timer(l)}
-          <div class="row"><span class="many"><button type="button" data-many="-1" aria-label="Fewer">−</button><output aria-live="polite">1</output><button type="button" data-many="1" aria-label="More">+</button></span><button class="btn" type="button" id="serve">Add to order</button></div>`;
-        void copy.offsetWidth; copy.classList.add('in');
-        line(); tick();
-      };
-      tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) { auto = false; show(+b.dataset.tab); } });
-      tabs.addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { auto = false; show(now + d); $(`[data-tab="${now}"]`).focus(); } });
-      copy.addEventListener('click', (e) => {
-        auto = false;
-        const l = find(dishes[now].id), m = e.target.closest('[data-many]');
-        const room = l ? l.left - (cart[l.id] || 0) : 0;
-        if (m) { many = Math.max(1, Math.min(many + +m.dataset.many, Math.max(1, room))); $('output', copy).textContent = many; }
-        if (e.target.id === 'serve') {
-          if (room < 1) return toast('You already have all that’s left.');
-          fly(l.id, e.target); setQty(l.id, Math.min(many, room)); toast(`${Math.min(many, room)} × ${l.name} added`); many = 1; $('output', copy).textContent = 1;
-        }
-      });
-      let x0 = null;
-      $('.stage').addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
-      $('.stage').addEventListener('touchend', (e) => { const d = e.changedTouches[0].clientX - x0; if (Math.abs(d) > 60) { auto = false; show(now + (d < 0 ? 1 : -1)); } });
-      show(0);
-      addEventListener('resize', line); document.fonts?.ready.then(line);
-      setInterval(() => { if (auto && !document.hidden && scrollY < 200 && !$('dialog[open]')) show(now + 1); }, 6500);
-    } else $('.stage').hidden = true;
+    // Hero: slides through every meal that is available right now. Sold-out and expired food drops off, new food joins.
+    const meals = () => all().filter((l) => ['sell', 'free'].includes(l.type) && l.left > 0).sort((a, b) => (!!b.rescue - !!a.rescue) || a.ends - b.ends);
+    const HOT = ['Biryani', 'South Indian', 'Thali', 'Curries', 'Snacks'];
+    const copy = $('#copy'), tabs = $('#tabs'), media = $('#media'), stageEl = $('.stage');
+    let dishes = [], now = 0, many = 1, holdUntil = 0;
+    const hold = () => { holdUntil = Date.now() + 12000; }; // pause for a while after someone interacts
+    const line = () => {
+      const b = $(`[data-tab="${now}"]`, tabs); if (!b) return;
+      $('i', tabs).style.transform = `translateX(${b.offsetLeft}px) scaleX(${b.offsetWidth})`;
+      tabs.scrollTo({ left: b.offsetLeft - (tabs.clientWidth - b.offsetWidth) / 2, behavior: calm ? 'auto' : 'smooth' });
+    };
+    const photo = (i) => { const m = media.children[(i + dishes.length) % dishes.length]; if (!m.src) m.src = m.dataset.src; };
+    const show = (i, back) => {
+      const n = dishes.length, old = media.children[now];
+      now = (i + n) % n; many = 1;
+      const l = dishes[now], next = media.children[now];
+      photo(now); photo(now + 1); // load one ahead, not all at once
+      $$('img', media).forEach((m) => m.classList.remove('was'));
+      if (old !== next) {
+        // Place the new photo on the side it slides in from, then let it move.
+        next.classList.toggle('left', !!back); void next.offsetWidth;
+        old.classList.remove('on'); old.classList.add('was'); old.classList.toggle('left', !back);
+      }
+      next.classList.add('on');
+      $$('button', tabs).forEach((b, k) => b.setAttribute('aria-pressed', k === now));
+      $('#steam').style.opacity = HOT.includes(l.cat) ? 1 : 0;
+      copy.classList.remove('in');
+      copy.innerHTML = `<h1>Surplus food near you, free or a quarter of the menu price</h1><h2>${esc(l.name)}</h2><p class="about">${esc(l.about)}</p>
+        <p class="big">${l.type === 'sell' ? `${rupees(l.pay)} <s>${rupees(l.price)}</s>` : 'Free'}</p>${timer(l)}
+        <div class="row"><span class="many"><button type="button" data-many="-1" aria-label="Fewer">−</button><output>1</output><button type="button" data-many="1" aria-label="More">+</button></span><button class="btn" type="button" id="serve">Add to order</button></div>`;
+      void copy.offsetWidth; copy.classList.add('in');
+      line(); tick();
+    };
+    const setUp = () => {
+      const keep = dishes[now]?.id;
+      dishes = meals();
+      stageEl.hidden = !dishes.length;
+      if (!dishes.length) return;
+      media.innerHTML = dishes.map((l) => `<img data-src="${src(l.img, 1600)}" alt="">`).join('');
+      tabs.innerHTML = dishes.map((l, i) => `<button type="button" data-tab="${i}">${esc(l.name)}</button>`).join('') + '<i></i>';
+      now = Math.max(0, dishes.findIndex((l) => l.id === keep));
+      show(now);
+    };
+    tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) { hold(); show(+b.dataset.tab, +b.dataset.tab < now); } });
+    tabs.addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); hold(); show(now + d, d < 0); $(`[data-tab="${now}"]`, tabs).focus({ preventScroll: true }); } });
+    copy.addEventListener('click', (e) => {
+      const m = e.target.closest('[data-many]'); if (!m && e.target.id !== 'serve') return;
+      hold();
+      const l = find(dishes[now].id), room = l ? l.left - (cart[l.id] || 0) : 0;
+      if (m) { many = Math.max(1, Math.min(many + +m.dataset.many, Math.max(1, room))); $('output', copy).textContent = many; return; }
+      if (room < 1) return toast('You already have all that’s left.');
+      const n = Math.min(many, room);
+      fly(l.id, e.target); setQty(l.id, n); toast(`${n} × ${l.name} added`); many = 1; $('output', copy).textContent = 1;
+    });
+    let x0 = 0;
+    stageEl.addEventListener('touchstart', (e) => { x0 = e.target.closest('#tabs') ? null : e.touches[0].clientX; }, { passive: true });
+    stageEl.addEventListener('touchend', (e) => { if (x0 === null) return; const d = e.changedTouches[0].clientX - x0; if (Math.abs(d) > 60) { hold(); show(now + (d < 0 ? 1 : -1), d > 0); } });
+    setUp();
+    addEventListener('resize', line); document.fonts?.ready.then(line);
+    setInterval(() => {
+      const ids = (a) => a.map((l) => l.id).join();
+      if (ids(meals()) !== ids(dishes)) return setUp();
+      const busy = Date.now() < holdUntil || document.hidden || scrollY > 200 || $('dialog[open]') || copy.matches(':hover, :focus-within') || tabs.matches(':hover, :focus-within');
+      if (!calm && !busy && dishes.length > 1) show(now + 1);
+    }, 4500);
 
     // Steam: soft sprites drifting up from the dish.
     const steam = $('#steam'), g = steam.getContext('2d');
@@ -238,7 +264,7 @@
         if (scrollY > innerHeight) return;
         const dt = Math.min(50, t - last) / 1000; last = t;
         if (steam.width !== steam.clientWidth || steam.height !== steam.clientHeight) { steam.width = steam.clientWidth; steam.height = steam.clientHeight; }
-        const W = steam.width, H = steam.height, wide = innerWidth > 860, top = wide ? H : 400;
+        const W = steam.width, H = steam.height, wide = innerWidth > 860, top = wide ? H : 520;
         g.clearRect(0, 0, W, H);
         bits.forEach((b) => {
           b.t += dt * .11 * b.s; if (b.t > 1) { b.t = 0; b.x = Math.random(); }
