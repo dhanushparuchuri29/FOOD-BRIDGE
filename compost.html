@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Decompose | FoodBridge</title>
+<meta name="description" content="Registered composters near you, and food waste ready to collect.">
+<meta name="theme-color" content="#0c0b0b">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://images.unsplash.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio:wght@500&family=Inter:wght@400..700&display=swap">
+<link rel="stylesheet" href="styles.css?v=4">
+<script src="data.js?v=4" defer></script>
+<script src="app.js?v=4" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+  <a class="brand" href="index.html"><img class="logo" src="logo.svg" width="40" height="35" alt="">FoodBridge</a>
+  <div class="where"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6 7-11A7 7 0 0 0 5 10c0 5 7 11 7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg><select id="area" aria-label="Your area"></select></div>
+  <form id="search" action="index.html" role="search"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5"/></svg><input id="q" name="q" type="search" placeholder="Search biryani, bread, fruit" aria-label="Search food" autocomplete="off"></form>
+  <nav class="links" aria-label="Main">
+    <a href="index.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3v7a3 3 0 0 0 6 0V3M8 3v18M18 21V3c-3 1-4 5-4 9h4"/></svg>Food</a>
+    <a href="orders.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>Orders</a>
+    <a href="kitchen.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Share food</a>
+    <a href="compost.html" aria-current="page"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9M12 12C12 7 8 5 4 5c0 5 3 7 8 7zM12 14c0-4 3-6 8-6 0 4-3 6-8 6z"/></svg>Decompose</a>
+    <a href="leaderboard.html" class="opt"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H4c0 4 2 5 4 5M16 6h4c0 4-2 5-4 5M12 14v6M8 20h8"/></svg>Top kitchens</a>
+    <a href="login.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-5 4-7 8-7s7 2 8 7"/></svg>Log in</a>
+  </nav>
+  <button id="open-cart" type="button" aria-label="Open cart"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h3l2 11h10l2-8H7M9 20h.01M17 20h.01"/></svg><span class="word">Cart</span><span class="cart-n" hidden></span></button>
+</div></header>
+<main id="main">
+<section class="band"><div class="wrap split"><div><h1>When food can’t be eaten, let it become soil</h1><p>Spoiled food goes to a registered compost yard, worm farm or biogas plant instead of a landfill.</p><div class="row"><a class="btn" href="register.html?role=compost">Register your site</a><a class="btn line" href="kitchen.html?state=compost">Send food waste</a></div></div><img src="https://images.unsplash.com/photo-1492496913980-501348b61469?auto=format&amp;fit=crop&amp;q=65&amp;w=1100" alt="Hands holding dark, finished compost" loading="lazy"></div></section>
+<section class="band soft"><div class="wrap"><div class="head"><h2>Registered composters</h2><p id="site-n" aria-live="polite"></p></div><div class="filters" id="kinds" role="group" aria-label="Kind of waste"></div><div class="sites" id="sites"></div><p class="small">The first sites are samples. Sites you register appear at the top.</p></div></section>
+<section class="band"><div class="wrap"><div class="head"><h2>Waste ready to collect</h2><p>For registered composters only. Not safe to eat.</p></div><div class="grid" id="waste-grid" style="margin-top:22px"></div></div></section></main>
+<footer class="end"><div class="wrap"><a class="brand" href="index.html"><img class="logo" src="logo.svg" width="40" height="35" alt="">FoodBridge</a><nav aria-label="Footer"><a href="register.html">Join</a><a href="kitchen.html">Share food</a><a href="compost.html">Decompose</a><a href="leaderboard.html">Top kitchens</a><a href="index.html#companies">For companies</a></nav><p>© 2026 FoodBridge. Photos: <a href="https://unsplash.com">Unsplash</a></p></div></footer>
+<dialog id="detail" aria-label="Food details"></dialog>
+<dialog id="cart" aria-label="Your cart"><button class="x" data-close aria-label="Close cart">×</button><h2>Your cart</h2><div id="cart-body"></div></dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>
