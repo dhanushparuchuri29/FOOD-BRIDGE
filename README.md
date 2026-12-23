@@ -1,60 +1,96 @@
 # FoodBridge
 
-![FoodBridge: good food shouldn't end up in the bin](docs/cover.png)
+![foodbridge: good food shouldn't end up in the bin](docs/cover.png)
 
-FoodBridge is a college project about food waste. Kitchens post the food they have left, and the app suggests the best place for it: people, animals or compost.
-
-> **Status:** a working front-end prototype. Listings are sample data, and everything you do is saved only in your own browser.
+FoodBridge is a college mini project about food waste. Kitchens post the food they have left, and the app sends it to the best place: people, animals or compost.
 
 ## Where the food goes
 
-| Route | Who it's for | Suggested when |
+| Route | Who can order it | Suggested when |
 |---|---|---|
-| Free | NGOs and people in need | Less than 2 hours left, or 40 or more portions |
-| Quarter price | Students, workers and low-income families | Fresh, with time left to sell |
+| Free | Customers | Less than 2 safe hours left, or 40 or more portions |
+| Quarter price | Customers | Fresh, with time left to sell |
 | Animal feed | Animal shelters | Not fit for people, but safe for animals |
-| Compost | Compost yards, worm farms and biogas plants | Spoiled |
+| Compost | Composters | Spoiled, or past its safe time |
 
-These are simple rules, not a trained AI model. Food marked as spoiled can only be sent to compost.
+These are simple rules, not a trained AI model.
 
 ## Features
 
-- Search, categories, filters, distance by area and live countdowns
-- Cart with delivery or pick-up, and a simulated order tracker
-- A form for kitchens to post food, with a live preview and your own photo
+- Accounts for customers, kitchens, animal shelters and composters
+- Search, filters, distance by area, live countdowns and a home page that slides through every meal available
+- Orders with real status: confirmed, packed, on the way or ready, handed over
+- A 4-digit handover code, so an order is only closed when the customer has the food
 - Composter registration, with a public list filtered by the waste each site accepts
-- Works on phones and desktops, and respects the reduced-motion setting
+- A monthly board counted from meals actually handed over
+
+## Food-safety rules
+
+The server checks these on every post. The website cannot skip them.
+
+- Food for people is only offered for a limited time after cooking: 2 hours at room temperature, 4 hours kept hot, 24 hours in the fridge, 72 hours for dry or baked food.
+- Food with less than 30 safe minutes left is refused.
+- Spoiled food can only be composted, and meat never goes to cattle shelters.
+
+These are cautious limits chosen for this project. A real service must confirm them with a food-safety expert.
 
 ## Run it
 
-Download the project and open `index.html`. You need an internet connection for the photos and fonts.
-
-To run it on a local server instead:
+You need [Node.js](https://nodejs.org) 22.13 or newer. There is nothing else to install.
 
 ```
-python -m http.server 4173
+npm start
 ```
 
-Then open http://localhost:4173.
+Then open http://localhost:4173. On Windows you can double-click `start.bat` instead.
+
+| Command | What it does |
+|---|---|
+| `npm test` | Runs the 17 automated tests |
+| `npm run wifi` | Also lets phones on the same Wi-Fi open the site |
+
+The first run creates `data/foodbridge.db` with sample food. The sample logins are in [`server/demo-accounts.json`](server/demo-accounts.json). They are public, so never use them on a real website.
 
 ## Built with
 
-HTML, CSS and JavaScript, with no framework.
+HTML, CSS and JavaScript on the front end, and Node.js with SQLite on the back end. No frameworks or packages.
 
 | File | What it does |
 |---|---|
-| `index.html`, `orders.html`, `kitchen.html`, `compost.html`, `leaderboard.html`, `register.html`, `login.html` | The pages |
-| `app.js` | All behaviour: listings, cart, orders, posting and composters |
-| `data.js` | Sample data |
-| `styles.css` | The design |
+| `public/` | The website |
+| `server/index.js` | Web server and login cookies |
+| `server/api.js` | Accounts, food and orders |
+| `server/rules.js` | Food-safety and routing rules |
+| `server/auth.js` | Password hashing and sessions |
+| `server/db.js` | Database tables |
+| `server/seed.js` | Sample data |
+| `test/` | Automated tests |
 
-## Not built yet
+### Database
 
-- Shared database and real accounts (login is not connected)
-- UPI payments (no money is taken)
-- Volunteer alerts and partner verification
+```mermaid
+erDiagram
+  USERS ||--o{ SESSIONS : "logs in with"
+  USERS ||--o{ LISTINGS : posts
+  USERS ||--o{ ORDERS : places
+  ORDERS ||--|{ ORDER_ITEMS : contains
+  LISTINGS ||--o{ ORDER_ITEMS : "is ordered in"
+```
+
+### Security
+
+- Passwords are salted and hashed with scrypt. Session tokens are stored only as hashes.
+- Login cookies can't be read by scripts, and requests from other websites are refused.
+- Repeated wrong passwords are blocked for 10 minutes.
+- Orders run in a database transaction, so two people can't buy the same last portion.
+
+## Future scope
+
+- Online UPI payments (today the customer pays the kitchen at handover)
+- Volunteer delivery and alerts
+- Checking the documents of kitchens, shelters and composters
 - Certificates and company reports
-- Food-safety checks
+- Predicting surplus food with machine learning
 
 ## Screenshots
 

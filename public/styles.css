@@ -178,6 +178,10 @@ dl div { display: flex; justify-content: space-between; gap: 16px; padding-block
 .order ul { margin: 18px 0 12px; padding-block: 10px; border-block: 1px solid var(--line); } .order ul li { display: flex; justify-content: space-between; gap: 16px; padding-block: 3px; }
 .order footer { font-weight: 600; } .order time { font-weight: 400; color: var(--muted); }
 
+.code { margin-top: 18px; } .code b { margin-left: 8px; font: 500 30px var(--serif); letter-spacing: .12em; color: var(--green-dark); }
+.order .btn { margin-top: 14px; } .order form { margin-top: 4px; } .pin { width: 150px; margin-top: 14px; min-height: 48px; padding: 8px 14px; border: 1px solid var(--edge); border-radius: 10px; background: var(--stage); }
+.gate { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: 26px; padding: 16px 20px; border: 1px solid var(--green); border-radius: 14px; background: var(--mint); }
+
 /* Kitchen */
 .kitchen { display: grid; grid-template-columns: 1.6fr 1fr; gap: 32px 56px; align-items: start; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; } .wide { grid-column: 1/-1; }

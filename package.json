@@ -1,0 +1,13 @@
+{
+  "name": "foodbridge",
+  "version": "1.0.0",
+  "description": "Sends surplus food to people, animals or compost. College mini project.",
+  "private": true,
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "wifi": "node server/index.js --wifi",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=22.13" }
+}

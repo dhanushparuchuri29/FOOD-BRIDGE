@@ -1,0 +1,10 @@
+{
+  "note": "Sample accounts for the project demo only. Every account uses the same password. Never use these on a public website.",
+  "password": "demo-food-2026",
+  "accounts": {
+    "Customer": "customer@demo.test",
+    "Kitchen": "restaurant@demo.test",
+    "Animal shelter": "shelter@demo.test",
+    "Composter": "yard@demo.test"
+  }
+}

@@ -10,9 +10,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://images.unsplash.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio:wght@500&family=Inter:wght@400..700&display=swap">
-<link rel="stylesheet" href="styles.css?v=8">
-<script src="data.js?v=5" defer></script>
-<script src="app.js?v=6" defer></script>
+<link rel="stylesheet" href="styles.css">
+<script src="data.js" defer></script>
+<script src="app.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -32,14 +32,17 @@
 </div></header>
 <main id="main">
 <section class="band"><div class="wrap page"><h1>Share surplus food</h1>
+<div class="gate" id="gate" hidden><p>Log in with a kitchen account to post food. You can still try the form.</p><a class="btn" href="login.html">Log in</a></div>
 <div class="kitchen"><form id="post"><div class="fields">
-  <div class="field "><label for="name">What is it?</label><input id="name" name="name" required maxlength="60" placeholder="Lemon rice"></div><div class="field "><label for="kitchen">Kitchen name</label><input id="kitchen" name="kitchen" required maxlength="40" autocomplete="organization" placeholder="Your restaurant or mess"></div>
-  <div class="field" data-for="food"><label for="cat">Category</label><select id="cat"></select></div>
+  <div class="field "><label for="name">What is it?</label><input id="name" name="name" required maxlength="60" placeholder="Lemon rice"></div>
+  <div class="field" data-for="people"><label for="cat">Category</label><select id="cat"></select></div>
   <div class="field"><label for="state">Condition</label><select id="state"><option value="fresh">Safe for people</option><option value="animal">Only fit for animals</option><option value="compost">Spoiled: not for people or animals</option></select></div>
   <div class="field" data-for="compost" hidden><label for="waste">Kind of waste</label><select id="waste"></select></div><div class="field" data-for="compost" hidden><label for="kg">Weight (kg)</label><input id="kg" type="number" min="1" max="2000" value="10"></div><div class="field" data-for="food"><label for="qty">Portions</label><input id="qty" type="number" min="1" max="500" value="12"></div><div class="field "><label for="hours">Good for (hours)</label><input id="hours" name="hours" type="number" min="0.5" max="72" step="0.5" value="4" required></div>
-  <div class="field" data-for="food"><label for="price">Menu price per portion (₹)</label><input id="price" type="number" min="0" max="5000" value="120"></div><div class="field" data-for="compost" hidden><label for="to">Send to</label><select id="to"></select></div>
+  <div class="field" data-for="people"><label for="cooked">Cooked at</label><input id="cooked" type="datetime-local" required></div><div class="field" data-for="people"><label for="storage">How it’s stored</label><select id="storage"></select></div>
+  <div class="field" data-for="people"><label for="price">Menu price per portion (₹)</label><input id="price" type="number" min="0" max="5000" value="120"></div><div class="field" data-for="compost" hidden><label for="to">Send to</label><select id="to"></select></div>
   <div class="field"><label for="about">Note for the person collecting</label><input id="about" maxlength="140" placeholder="Packed hot at 2 pm"></div>
   <label class="switch" data-for="food"><input type="checkbox" id="isveg" checked>Vegetarian</label>
+  <label class="switch wide" data-for="people"><input type="checkbox" id="handled" required>The food was kept covered and handled with clean hands</label>
   <fieldset class="field wide"><legend>Photo</legend><div id="pics"></div><label for="upload">Or use your own</label><input id="upload" type="file" accept="image/*"></fieldset>
   <div class="wide"><fieldset class="seg stack"><legend>Where should it go?</legend><label><input type="radio" name="type" value="free"><span>Give it free</span></label><label><input type="radio" name="type" value="sell" checked><span>Sell at a quarter</span></label><label><input type="radio" name="type" value="feed"><span>Feed animals</span></label><label><input type="radio" name="type" value="compost"><span>Compost it</span></label></fieldset><p id="why" aria-live="polite"></p></div>
   <button class="btn wide" type="submit">Post food</button></div></form>

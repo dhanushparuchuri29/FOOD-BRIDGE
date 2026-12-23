@@ -1,4 +1,4 @@
-{
+(async () => {
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -14,34 +14,51 @@
   };
 
   // ---------- Data ----------
-  let clock = load('clock', 0);
-  if (Date.now() - clock > 30 * 60e3) { clock = Date.now(); save('clock', clock); }
-  let mine = load('mine', []);
-  let cart = load('cart', {});
-  let orders = load('orders', []);
-  let area = AREAS[load('area', '')] ? load('area') : 'MG Road';
-  const all = () => {
-    const used = {};
-    orders.forEach((o) => o.items.forEach((i) => { used[i.id] = (used[i.id] || 0) + i.q; }));
-    const [ax, ay] = AREAS[area];
-    return [...mine, ...LISTINGS.map((l) => ({ ...l, ends: clock + l.mins * 60e3 }))]
-      .map((l) => ({ ...l, left: l.qty - (used[l.id] || 0), km: Math.max(.3, Math.hypot(l.x - ax, l.y - ay)), pay: l.type === 'sell' ? Math.round(l.price / 4) : 0 }))
-      .filter((l) => l.ends > Date.now());
+  // Everything shared lives on the server. Only the cart, area and student switch stay in this browser.
+  const api = async (url, body) => {
+    let res, data;
+    try {
+      res = await fetch('/api/' + url, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      data = await res.json();
+    } catch { throw new Error('Can’t reach the FoodBridge server. Check that it is running.'); }
+    if (!res.ok) throw new Error(data.error || 'Something went wrong. Try again.');
+    return data;
   };
-  let sites = load('sites', []);
-  const composters = () => { const [ax, ay] = AREAS[area]; return [...sites.map((c) => ({ ...c, own: 1 })), ...COMPOSTERS].map((c) => ({ ...c, km: Math.max(.3, Math.hypot(c.x - ax, c.y - ay)) })).sort((a, b) => (b.own || 0) - (a.own || 0) || a.km - b.km); };
+  let S = { me: null, listings: [], composters: [] }, offline = '';
+  try { S = await api('state'); } catch (e) { offline = e.message; }
+  let cart = load('cart', {});
+  let area = AREAS[load('area', '')] ? load('area') : (S.me?.area || 'MG Road');
+  const away = (p) => { const [ax, ay] = AREAS[area]; return Math.max(.3, Math.hypot(p.x - ax, p.y - ay)); };
+  const all = () => S.listings.map((l) => ({ ...l, km: away(l) })).filter((l) => l.ends > Date.now());
+  const composters = () => S.composters.map((c) => ({ ...c, km: away(c) })).sort((a, b) => b.own - a.own || a.km - b.km);
   const find = (id) => all().find((l) => l.id === id);
   const count = () => Object.values(cart).reduce((a, b) => a + b, 0);
+  // Food that sold out or expired leaves the cart.
+  const tidyCart = () => {
+    if (offline) return;
+    Object.entries(cart).forEach(([id, q]) => { const l = find(id); if (!l || l.left < 1) delete cart[id]; else cart[id] = Math.min(q, l.left); });
+    save('cart', cart);
+  };
+  tidyCart();
+  const redraw = []; // parts of the page to update when the server has news
+  const reload = async () => {
+    const old = JSON.stringify(S);
+    S = await api('state'); offline = '';
+    if (JSON.stringify(S) !== old) { tidyCart(); refresh(); redraw.forEach((f) => f()); }
+  };
+  setInterval(() => { if (!document.hidden) reload().catch(() => {}); }, 6000);
 
   // ---------- Shared pieces ----------
-  const timer = (l) => `<span class="time" data-ends="${l.ends}" data-total="${l.mins * 60e3}"><i></i><b></b></span>`;
+  const timer = (l) => `<span class="time" data-ends="${l.ends}" data-total="${l.total}"><i></i><b></b></span>`;
   const cost = (l) => l.type === 'sell' ? `<b>${rupees(l.pay)}</b> <s>${rupees(l.price)}</s>` : `<b>${{ free: 'Free', feed: 'Free, animals only', compost: 'For composting' }[l.type]}</b>`;
   const stepper = (l) => {
     if (l.left < 1) return '<span class="gone">All taken</span>';
+    if (l.own) return '<span class="gone">Your listing</span>';
     const q = cart[l.id] || 0;
     return q ? `<span class="step"><button data-dec="${l.id}" aria-label="Remove one ${esc(l.name)}">−</button><b>${q}</b><button data-add="${l.id}" aria-label="Add one ${esc(l.name)}"${q >= l.left ? ' disabled' : ''}>+</button></span>`
       : `<button class="add" data-add="${l.id}" aria-label="Add ${esc(l.name)}">Add</button>`;
   };
+  const when = (t) => new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   const dot = (l) => l.type === 'compost' ? '' : `<i class="veg${l.veg ? '' : ' non'}" role="img" aria-label="${l.veg ? 'Veg' : 'Non-veg'}"></i>`;
   const card = (l, named) => `<article class="card"${named ? ` style="view-transition-name:c-${l.id}"` : ''}>
     <button class="pic" data-open="${l.id}" aria-label="See ${esc(l.name)}"><img src="${src(l.img, 500)}" alt="" loading="lazy">${timer(l)}${l.rescue ? '<em>Rescue now</em>' : ''}</button>
@@ -95,7 +112,7 @@
     detail.innerHTML = `<button class="x" data-close aria-label="Close">×</button><img src="${src(l.img, 1000)}" alt=""><div class="d-body">
       <h2>${dot(l)}${esc(l.name)}</h2><p>${esc(l.about)}</p>
       ${timer(l)}
-      <dl><div><dt>From</dt><dd>${esc(l.by)}</dd></div><div><dt>Distance</dt><dd>${l.km.toFixed(1)} km from ${area}</dd></div>${l.type === 'compost' ? `<div><dt>Waste</dt><dd>${esc(l.waste)}, ${l.kg} kg</dd></div>` : `<div><dt>Left</dt><dd>${l.left} of ${l.qty}</dd></div>`}</dl>
+      <dl><div><dt>From</dt><dd>${esc(l.by)}</dd></div><div><dt>Distance</dt><dd>${l.km.toFixed(1)} km from ${area}</dd></div>${l.storage ? `<div><dt>Stored</dt><dd>${STORAGE[l.storage].label}</dd></div><div><dt>Cooked</dt><dd>${when(l.cooked)}</dd></div>` : ''}${l.type === 'compost' ? `<div><dt>Waste</dt><dd>${esc(l.waste)}, ${l.kg} kg</dd></div>` : `<div><dt>Left</dt><dd>${l.left} of ${l.qty}</dd></div>`}</dl>
       <div class="buy"><span class="cost">${cost(l)}</span><span data-act="${l.id}">${stepper(l)}</span></div>
       ${l.type === 'feed' ? '<p class="small">Only registered shelters can collect animal feed.</p>' : ''}${l.type === 'compost' ? '<p class="small">Not safe to eat or feed to animals. Only registered composters can collect it.</p>' : ''}</div>`;
     detail.showModal(); tick();
@@ -115,18 +132,17 @@
       ${rows.some((r) => r.l.type === 'feed') ? '<p class="small">Your cart has animal feed. Only registered shelters can collect it.</p>' : ''}
       ${rows.some((r) => r.l.type === 'compost') ? '<p class="small">Your cart has food waste for composting. It is not safe to eat. Only registered composters can collect it.</p>' : ''}
       <dl class="sum"><div><dt>Menu price</dt><dd>${rupees(menu)}</dd></div><div><dt>You save</dt><dd>${rupees(menu - total)}</dd></div><div class="tot"><dt>To pay</dt><dd>${rupees(total)}</dd></div></dl>
-      <button class="btn full" id="place">Place order</button><p class="small">Demo order. No money is taken.</p>`;
+      ${S.me ? '<button class="btn full" id="place">Place order</button>' : '<a class="btn full" href="login.html?next=index.html">Log in to order</a>'}<p class="small">${total ? 'You pay the kitchen when you get the food.' : 'There is nothing to pay.'}</p>`;
   }
   $('#open-cart').addEventListener('click', () => { drawCart(); drawer.showModal(); });
   drawer.addEventListener('change', (e) => { if (e.target.name in choice) choice[e.target.name] = e.target.value; });
 
-  const placeOrder = () => {
-    const items = Object.entries(cart).map(([id, q]) => ({ l: find(id), q })).filter((r) => r.l && r.l.left > 0)
-      .map(({ l, q }) => ({ id: l.id, name: l.name, by: l.by, img: l.img, q: Math.min(q, l.left), type: l.type, kg: l.kg, pay: l.pay, price: l.price }));
-    if (!items.length) return toast('That food has just gone. Try another listing.');
-    orders.unshift({ id: Date.now(), area, how: choice.how, pay: choice.pay, items });
-    if (!save('orders', orders)) { orders.shift(); return toast('Your browser is blocking storage, so the order was not saved.'); }
-    cart = {}; save('cart', cart); location.href = 'orders.html';
+  const placeOrder = async () => {
+    const button = $('#place'); button.disabled = true;
+    try {
+      await api('orders', { how: choice.how, pay: choice.pay, items: Object.entries(cart).map(([id, q]) => ({ id, q })) });
+      cart = {}; save('cart', cart); location.href = 'orders.html';
+    } catch (e) { toast(e.message); button.disabled = false; reload().catch(() => {}); }
   };
 
   document.addEventListener('click', (e) => {
@@ -144,6 +160,9 @@
   // The hero runs underneath the glass bar, so the page needs the bar's real height.
   const measure = () => document.documentElement.style.setProperty('--top', $('.top').offsetHeight + 'px');
   measure(); addEventListener('resize', measure); document.fonts?.ready.then(measure);
+  const account = $('.links a[href="login.html"]');
+  if (S.me) account.lastChild.textContent = 'Account';
+  if (offline) toast(offline);
   const areaSel = $('#area');
   areaSel.innerHTML = Object.keys(AREAS).map((a) => `<option${a === area ? ' selected' : ''}>${a}</option>`).join('');
   areaSel.addEventListener('change', () => { area = areaSel.value; save('area', area); refresh(); if (drawHome) morph(drawHome); });
@@ -181,7 +200,7 @@
     $('#sort').addEventListener('change', (e) => go({ sort: e.target.value }));
     $('#student').addEventListener('change', (e) => { save('student', e.target.checked); go({ student: e.target.checked }); });
     $('#grid').addEventListener('click', (e) => { if (e.target.id === 'clear') { search.value = ''; $('#km').value = 10; go({ q: '', cat: '', type: '', veg: false, km: 10 }); } });
-    drawHome();
+    drawHome(); redraw.push(() => morph(drawHome));
     setInterval(() => { const live = new Set(all().map((l) => l.id)); if ($$('#grid [data-open]').some((b) => !live.has(b.dataset.open))) morph(drawHome); }, 5000);
     if (state.q) $('#food').scrollIntoView();
 
@@ -279,42 +298,66 @@
 
   // ---------- Orders ----------
   if ($('#orders')) {
+    const box = $('#orders');
     const steps = (o) => ['Order confirmed', 'Food packed', o.how === 'Delivery' ? 'On the way' : 'Ready to collect', o.how === 'Delivery' ? 'Delivered' : 'Collected'];
-    const LONG = 40e3; // the demo journey takes 40 seconds
-    const progress = (o) => Math.min(1, (Date.now() - o.id) / LONG);
-    const stage = (p) => p >= 1 ? 3 : p > .4 ? 2 : p > .15 ? 1 : 0;
+    const nextStep = (o) => ['Mark as packed', o.how === 'Delivery' ? 'Send it out' : 'Ready to collect', 'Hand over'][o.status];
     const sum = (o, k) => o.items.reduce((a, i) => a + i[k] * i.q, 0);
-    const composted = orders.reduce((a, o) => a + o.items.reduce((x, i) => x + (i.type === 'compost' ? i.kg * i.q : 0), 0), 0);
-    if (!orders.length) $('#orders').innerHTML = '<div class="empty"><p>You have no orders yet.</p><a class="btn" href="index.html#food">Browse food</a></div>';
-    else $('#orders').innerHTML = `<div class="totals"><div><b data-count="${orders.reduce((a, o) => a + o.items.reduce((x, i) => x + (i.type === 'compost' ? 0 : i.q), 0), 0)}">0</b>portions rescued</div>${composted ? `<div><b data-count="${composted}" data-post=" kg">0 kg</b>sent to compost</div>` : ''}<div><b data-count="${orders.reduce((a, o) => a + sum(o, 'price') - sum(o, 'pay'), 0)}" data-pre="₹">₹0</b>saved</div></div>` + orders.map((o) => `
-      <article class="order" data-order="${o.id}"><header><h2></h2><span>${o.how}, ${esc(o.area)}</span></header>
-      <div class="road"><img src="${src(o.items[0].img, 160)}" alt=""><div><i></i><svg viewBox="0 0 48 36" aria-hidden="true"><path d="M6 24h22l5-15h6M33 9l8 17M8 24V12h14v12" fill="none" stroke="#efe3cf" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><path d="M7 7h16v14H7z" fill="#d9a25a" stroke="#efe3cf" stroke-width="2"/><circle cx="12" cy="28" r="5.5" fill="#0c0b0b" stroke="#efe3cf" stroke-width="3"/><circle cx="40" cy="28" r="5.5" fill="#0c0b0b" stroke="#efe3cf" stroke-width="3"/></svg></div><b>You</b></div>
-      <ol>${steps(o).map((s) => `<li>${s}</li>`).join('')}</ol>
-      <ul>${o.items.map((i) => `<li>${i.q} × ${esc(i.name)} <span>${i.pay ? rupees(i.pay * i.q) : 'Free'}</span></li>`).join('')}</ul>
-      <footer>${sum(o, 'pay') ? `${rupees(sum(o, 'pay'))} by ${o.pay === 'UPI' ? 'UPI' : 'cash'}` : 'Nothing to pay'}<time>${new Date(o.id).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</time></footer></article>`).join('');
-    const move = () => {
-      let busy = false;
-      orders.forEach((o) => {
-        const el = $(`[data-order="${o.id}"]`), p = progress(o), s = stage(p);
-        if (p < 1) busy = true;
-        $('h2', el).textContent = steps(o)[s];
-        el.classList.toggle('done', p >= 1);
-        el.style.setProperty('--p', p);
-        $$('ol li', el).forEach((li, i) => li.classList.toggle('on', i <= s));
-      });
-      if (busy) setTimeout(move, 500);
+    const lines = (o) => `<ul>${o.items.map((i) => `<li>${i.type === 'compost' ? `${i.kg} kg` : `${i.q} ×`} ${esc(i.name)} <span>${i.pay ? rupees(i.pay * i.q) : 'Free'}</span></li>`).join('')}</ul>
+      <footer>${sum(o, 'pay') ? `${rupees(sum(o, 'pay'))} by ${o.pay === 'UPI' ? 'UPI' : 'cash'}, paid at handover` : 'Nothing to pay'}<time>${when(o.created)}</time></footer>`;
+    const bike = '<svg viewBox="0 0 48 36" aria-hidden="true"><path d="M6 24h22l5-15h6M33 9l8 17M8 24V12h14v12" fill="none" stroke="#efe3cf" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><path d="M7 7h16v14H7z" fill="#d9a25a" stroke="#efe3cf" stroke-width="2"/><circle cx="12" cy="28" r="5.5" fill="#0c0b0b" stroke="#efe3cf" stroke-width="3"/><circle cx="40" cy="28" r="5.5" fill="#0c0b0b" stroke="#efe3cf" stroke-width="3"/></svg>';
+    const track = (o) => `<div class="road"><img src="${src(o.items[0].img, 160)}" alt=""><div><i></i>${bike}</div><b>You</b></div><ol>${steps(o).map((t, i) => `<li${i <= o.status ? ' class="on"' : ''}>${t}</li>`).join('')}</ol>`;
+    const mineCard = (o) => `<article class="order" style="--p:${Math.max(0, o.status) / 3}"><header><h2>${o.status < 0 ? 'Cancelled' : steps(o)[o.status]}</h2><span>${esc(o.kitchen)}, order ${o.id}</span></header>
+      ${o.status < 0 ? '' : track(o)}
+      ${o.status >= 0 && o.status < 3 ? `<p class="code">Handover code <b>${o.code}</b></p><p class="small">Give this code only when you have the food. ${o.how === 'Delivery' ? `Delivering to ${esc(o.contact)}.` : `Collect from ${esc(o.contact)}.`} Kitchen phone: ${esc(o.phone)}</p>` : ''}
+      ${lines(o)}${o.status === 0 ? `<button class="btn line" data-cancel="${o.id}">Cancel order</button>` : ''}</article>`;
+    const kitchenCard = (o) => `<article class="order"><header><h2>${o.status < 0 ? 'Cancelled' : steps(o)[o.status]}</h2><span>Order ${o.id}, ${o.how.toLowerCase()}</span></header>
+      <p>For <b>${esc(o.customer)}</b>, ${esc(o.phone)}${o.contact ? `. Deliver to ${esc(o.contact)}` : ''}</p>${lines(o)}
+      ${o.status >= 0 && o.status < 3 ? `<form class="row" data-next="${o.id}" data-from="${o.status}">${o.status === 2 ? `<input class="pin" name="code" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off" aria-label="Customer’s 4-digit code" placeholder="4-digit code">` : ''}<button class="btn">${nextStep(o)}</button><button class="btn line" type="button" data-cancel="${o.id}">Cancel order</button></form>` : ''}</article>`;
+    const empty = (t, href, label) => `<div class="empty"><p>${t}</p><a class="btn" href="${href}">${label}</a></div>`;
+    let shown = '';
+    const draw = async () => {
+      if (!S.me) { box.innerHTML = offline ? `<div class="empty"><p>${offline}</p></div>` : empty('Log in to see your orders.', 'login.html?next=orders.html', 'Log in'); return; }
+      const { orders } = await api('orders'), key = JSON.stringify(orders);
+      if (key === shown) return;
+      shown = key;
+      if (S.me.role === 'kitchen') {
+        const open = orders.filter((o) => o.status >= 0 && o.status < 3), closed = orders.filter((o) => o.status < 0 || o.status > 2);
+        box.innerHTML = orders.length ? `<div class="totals"><div><b>${open.length}</b>to prepare</div><div><b>${closed.filter((o) => o.status === 3).length}</b>handed over</div></div>${[...open, ...closed].map(kitchenCard).join('')}` : empty('No orders yet. They will appear here by themselves.', 'kitchen.html', 'Share food');
+        return;
+      }
+      const got = orders.filter((o) => o.status === 3).flatMap((o) => o.items), kg = got.reduce((a, i) => a + (i.type === 'compost' ? i.kg : 0), 0);
+      box.innerHTML = orders.length ? `<div class="totals">${kg ? `<div><b>${kg} kg</b>sent to compost</div>` : `<div><b>${got.reduce((a, i) => a + i.q, 0)}</b>portions rescued</div><div><b>${rupees(got.reduce((a, i) => a + (i.price - i.pay) * i.q, 0))}</b>saved</div>`}</div>${orders.map(mineCard).join('')}` : empty('You have no orders yet.', 'index.html#food', 'Browse food');
     };
-    if (orders.length) move();
+    box.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target; $('.btn', f).disabled = true;
+      try { await api(`orders/${f.dataset.next}/next`, { from: +f.dataset.from, code: f.code?.value }); } catch (err) { toast(err.message); $('.btn', f).disabled = false; return; }
+      await draw();
+    });
+    box.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-cancel]'); if (!b || !confirm('Cancel this order?')) return;
+      try { await api(`orders/${b.dataset.cancel}/cancel`, {}); } catch (err) { toast(err.message); }
+      shown = ''; await draw();
+    });
+    const safeDraw = () => draw().catch((e) => { if (!shown) box.innerHTML = `<div class="empty"><p>${esc(e.message)}</p></div>`; });
+    await safeDraw();
+    // Do not redraw while a kitchen is typing a code.
+    setInterval(() => { if (!document.hidden && !box.contains(document.activeElement)) safeDraw(); }, 4000);
   }
 
   // ---------- Kitchen ----------
   const post = $('#post');
   if (post) {
-    const HEAP = '1587733761376-3f26fc81d17f';
-    const pics = [...LISTINGS.slice(0, 14).map((l) => l.img), HEAP];
+    if (S.me?.role !== 'kitchen') { $('#gate').hidden = false; $('#gate a').href = 'login.html?next=' + encodeURIComponent('kitchen.html' + location.search); }
+    const HEAP = METHODS.Biogas, pics = PICS;
+    const local = (t) => new Date(t - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
+    $('#storage').innerHTML = Object.entries(STORAGE).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
+    $('#cooked').value = local(Date.now() - 30 * 60e3);
+    const cookedAt = () => new Date($('#cooked').value).getTime();
+    const safeEnd = () => cookedAt() + STORAGE[$('#storage').value].hours * 3600e3;
     let img = pics[0], picked = false, ownPic = false;
     $('#pics').innerHTML = pics.map((p, i) => `<label><input type="radio" name="pic" value="${p}"${i ? '' : ' checked'}><img src="${src(p, 160)}" alt="Food photo ${i + 1}"></label>`).join('');
-    $('#cat').innerHTML = CATS.map((c) => `<option>${esc(c[0])}</option>`).join('');
+    $('#cat').innerHTML = CATS.filter((c) => c[0] !== 'Animal feed').map((c) => `<option>${esc(c[0])}</option>`).join('');
     $('#waste').innerHTML = WASTE.map((w) => `<option>${esc(w)}</option>`).join('');
     const ask = new URLSearchParams(location.search);
     if (ask.get('state') === 'compost') { $('#state').value = 'compost'; $('#hours').value = 24; }
@@ -323,7 +366,7 @@
     const wantedSite = composters().find((c) => c.id === wanted);
     if (wantedSite) $('#waste').value = wantedSite.accepts[0];
     const drawTo = () => {
-      const ok = composters().filter((c) => c.accepts.includes($('#waste').value));
+      const ok = composters().filter((c) => c.listed && c.accepts.includes($('#waste').value));
       if (!ok.some((c) => c.id === wanted)) wanted = '';
       $('#to').innerHTML = '<option value="">Any registered composter</option>' + ok.map((c) => `<option value="${esc(c.id)}"${c.id === wanted ? ' selected' : ''}>${esc(c.name)}, ${c.km.toFixed(1)} km</option>`).join('');
     };
@@ -332,20 +375,21 @@
     $('#to').addEventListener('change', () => { wanted = $('#to').value; });
     $('#waste').addEventListener('change', drawTo);
     areaSel.addEventListener('change', () => { drawTo(); preview(); });
-    // The rescue engine: simple, visible rules.
+    // The routing suggestion: simple, visible rules. The server checks the safety rules again.
     const suggest = () => {
-      const hours = +$('#hours').value || 0, qty = +$('#qty').value || 0;
+      const hours = Math.min(+$('#hours').value || 0, (safeEnd() - Date.now()) / 3600e3), qty = +$('#qty').value || 0;
       if ($('#state').value === 'compost') return ['compost', 'Nobody should eat this, so it goes to a registered composter.'];
       if ($('#state').value === 'animal') return ['feed', 'People can’t eat this, so it should go to a shelter.'];
-      if (hours < 2) return ['free', 'Less than 2 hours left. Free food moves fastest.'];
+      if (!(hours >= .5)) return ['compost', `Past its safe time: ${STORAGE[$('#storage').value].hours} hours for this storage. Set the condition to spoiled and compost it.`];
+      if (hours < 2) return ['free', 'Less than 2 safe hours left. Free food moves fastest.'];
       if (qty >= 40) return ['free', 'This is a large batch, a good fit for an NGO.'];
       return ['sell', 'It’s fresh, with time to sell at a quarter of the menu price.'];
     };
     const draft = () => {
-      const hours = Math.max(.5, +$('#hours').value || 1), type = $('[name=type]:checked').value, price = Math.max(0, +$('#price').value || 0), [x, y] = AREAS[area];
-      const compost = type === 'compost', site = compost && composters().find((c) => c.id === $('#to').value);
-      if (compost) return { id: 'u' + Date.now(), name: $('#name').value.trim() || 'Your food waste', by: $('#kitchen').value.trim() || 'Your kitchen', cat: 'Food waste', type, waste: $('#waste').value, toName: site ? site.name : '', price: 0, qty: 1, kg: Math.max(1, +$('#kg').value || 1), mins: hours * 60, ends: Date.now() + hours * 3600e3, veg: 1, x: x + .4, y: y + .3, img, about: $('#about').value.trim() || 'Sorted food waste, ready to collect.' };
-      return { id: 'u' + Date.now(), name: $('#name').value.trim() || 'Your food', by: $('#kitchen').value.trim() || 'Your kitchen', cat: type === 'feed' ? 'Animal feed' : $('#cat').value, type, price: type === 'feed' ? 0 : price, qty: Math.max(1, +$('#qty').value || 1), mins: hours * 60, ends: Date.now() + hours * 3600e3, veg: $('#isveg').checked ? 1 : 0, x: x + .4, y: y + .3, img, about: $('#about').value.trim() || 'Posted from your kitchen.' };
+      const type = $('[name=type]:checked').value, people = ['sell', 'free'].includes(type);
+      const asked = Date.now() + Math.max(.5, +$('#hours').value || 1) * 3600e3, ends = people ? Math.min(asked, safeEnd() || asked) : asked;
+      const compost = type === 'compost', site = compost && composters().find((c) => c.id === $('#to').value), price = type === 'sell' || type === 'free' ? +$('#price').value || 0 : 0;
+      return { id: '0', name: $('#name').value.trim() || (compost ? 'Your food waste' : 'Your food'), by: S.me?.org || 'Your kitchen', type, toName: site ? site.name : '', price, pay: type === 'sell' ? Math.round(price / 4) : 0, qty: +$('#qty').value || 1, left: compost ? 1 : +$('#qty').value || 1, kg: +$('#kg').value || 1, total: ends - Date.now(), ends, veg: $('#isveg').checked, img, km: .3 };
     };
     const preview = () => {
       const [type, why] = suggest();
@@ -353,18 +397,22 @@
       $('#why').textContent = why;
       if (!ownPic) { img = isCompost() ? HEAP : pics[0]; $(`[name=pic][value="${img}"]`).checked = true; }
       $('[for=hours]').textContent = isCompost() ? 'Collect within (hours)' : 'Good for (hours)';
-      $$('[data-for]').forEach((el) => { el.hidden = (el.dataset.for === 'compost') !== isCompost(); });
+      const type2 = $('[name=type]:checked').value;
+      $$('[data-for]').forEach((el) => {
+        el.hidden = { compost: type2 !== 'compost', food: type2 === 'compost', people: !['sell', 'free'].includes(type2) }[el.dataset.for];
+        $$('input, select', el).forEach((i) => { i.disabled = el.hidden; }); // hidden fields must not block the form
+      });
       // Unsafe food can never be routed to people or animals.
       const state = $('#state').value;
       $$('[name=type]').forEach((t) => { t.disabled = (state === 'compost' && t.value !== 'compost') || (state === 'animal' && ['free', 'sell'].includes(t.value)); });
       if ($('[name=type]:checked').disabled) { picked = false; return preview(); }
       const l = draft();
-      $('#preview').innerHTML = card({ ...l, left: l.qty, km: .5, pay: l.type === 'sell' ? Math.round(l.price / 4) : 0 });
+      $('#preview').innerHTML = card(l);
       $$('#preview button').forEach((b) => { b.disabled = true; });
       tick();
     };
     const drawMine = () => {
-      const live = all().filter((l) => l.id[0] === 'u');
+      const live = all().filter((l) => l.own);
       $('#mine').innerHTML = live.map((l) => `<li><img src="${src(l.img, 160)}" alt=""><div><b>${esc(l.name)}</b><span>${l.type === 'compost' ? `${l.kg} kg for ${esc(l.toName || 'any composter')}${l.left ? '' : ', collected'}` : `${l.left} of ${l.qty} left. ${l.type === 'sell' ? rupees(l.pay) : l.type === 'free' ? 'Free' : 'Animal feed'}`}</span>${timer(l)}</div>
         <button class="btn line" data-rescue="${l.id}"${l.rescue ? ' disabled' : ''}>${l.rescue ? 'Rescue sent' : 'Rescue now'}</button><button class="btn line" data-del="${l.id}">Remove</button></li>`).join('') || '<li class="none">Food you post will show here.</li>';
       $('#n-live').textContent = live.length;
@@ -388,66 +436,83 @@
       im.onerror = () => toast('That file is not a photo we can read.');
       im.src = u;
     });
-    post.addEventListener('submit', (e) => {
+    post.addEventListener('submit', async (e) => {
       e.preventDefault();
-      mine.unshift(draft());
-      if (!save('mine', mine)) { mine.shift(); return toast('Could not save. Your browser storage is full or blocked.'); }
-      drawMine(); toast(mine[0].type === 'compost' ? 'Posted. It’s live on the Decompose page now.' : 'Posted. It’s live on the home page now.');
+      const v = (id) => $('#' + id).value, button = $('.btn[type=submit]', post); button.disabled = true;
+      try {
+        const type = $('[name=type]:checked').value;
+        const { ends } = await api('listings', { condition: v('state'), type, name: v('name'), about: v('about'), cat: v('cat'), qty: v('qty'), price: v('price'), hours: v('hours'), veg: $('#isveg').checked, storage: v('storage'), cooked: cookedAt(), handled: $('#handled').checked, waste: v('waste'), kg: v('kg'), to: v('to'), img });
+        await reload(); drawMine();
+        $('#name').value = ''; $('#about').value = ''; $('#handled').checked = false; preview();
+        toast(type === 'compost' ? 'Posted. It’s live on the Decompose page.' : `Posted. It’s live until ${when(ends)}.`);
+      } catch (err) { toast(err.message); }
+      button.disabled = false;
     });
-    $('#mine').addEventListener('click', (e) => {
+    $('#mine').addEventListener('click', async (e) => {
       const r = e.target.closest('[data-rescue],[data-del]'); if (!r) return;
-      if (r.dataset.del) mine = mine.filter((l) => l.id !== r.dataset.del);
-      else { mine = mine.map((l) => l.id === r.dataset.rescue ? { ...l, rescue: true } : l); toast('Moved to the top of the list.'); }
-      save('mine', mine); drawMine();
+      try {
+        await api(`listings/${r.dataset.del || r.dataset.rescue}/${r.dataset.del ? 'remove' : 'rescue'}`, {});
+        await reload(); drawMine(); toast(r.dataset.del ? 'Removed.' : 'Moved to the top of the list.');
+      } catch (err) { toast(err.message); }
     });
+    redraw.push(drawMine);
     preview(); drawMine();
   }
 
   // ---------- Accounts ----------
-  const roles = $$('[name=role]');
+  const home = { kitchen: 'kitchen.html', composter: 'compost.html' };
+  const next = () => { const n = new URLSearchParams(location.search).get('next') || ''; return /^[a-z]+\.html([?#][\w=&%.-]*)?$/.test(n) ? n : ''; };
+  const form = $('form[data-form]'), roles = $$('[name=role]');
+  const status = (t) => { $('.status').textContent = t; };
   if (roles.length) {
     const hit = roles.find((r) => r.value === new URLSearchParams(location.search).get('role'));
     if (hit) hit.checked = true;
+    $('#site-area').innerHTML = Object.keys(AREAS).map((a) => `<option${a === area ? ' selected' : ''}>${a}</option>`).join('');
+    $('#method').innerHTML = Object.keys(METHODS).map((m) => `<option>${m}</option>`).join('');
+    $('#accepts').insertAdjacentHTML('beforeend', WASTE.map((w, i) => `<label class="switch"><input type="checkbox" name="accepts" value="${esc(w)}"${i === 1 ? ' checked' : ''}>${esc(w)}</label>`).join(''));
     const show = () => {
       const role = roles.find((r) => r.checked).value;
-      $('#org-field').hidden = role === 'consumer'; $('#org').required = role !== 'consumer';
-      $('#org-label').textContent = { shelter: 'Shelter name', compost: 'Site name' }[role] || 'Business name';
-      $('#site').hidden = role !== 'compost'; $('#site').disabled = role !== 'compost';
+      $('#org-field').hidden = role === 'customer'; $('#org').required = role !== 'customer';
+      $('#org-label').textContent = { shelter: 'Shelter name', composter: 'Site name' }[role] || 'Kitchen name';
+      $('#site').hidden = role !== 'composter'; $('#site').disabled = role !== 'composter';
     };
     roles.forEach((r) => r.addEventListener('change', show)); show();
-    $('#locate').addEventListener('click', () => {
-      const out = $('#located');
-      if (!navigator.geolocation) { out.textContent = 'Location is not available here.'; return; }
-      out.textContent = 'Finding you…';
-      navigator.geolocation.getCurrentPosition(({ coords: c }) => { $('#lat').value = c.latitude.toFixed(4); $('#lng').value = c.longitude.toFixed(4); out.textContent = 'Location added.'; },
-        () => { out.textContent = 'We could not get your location. Enter it below.'; }, { timeout: 10000 });
-    });
   }
-  if ($('#site')) {
-    $('#site-area').innerHTML = Object.keys(AREAS).map((a) => `<option${a === area ? ' selected' : ''}>${a}</option>`).join('');
-    $('#accepts').insertAdjacentHTML('beforeend', WASTE.map((w, i) => `<label class="switch"><input type="checkbox" name="accepts" value="${esc(w)}"${i === 1 ? ' checked' : ''}>${esc(w)}</label>`).join(''));
+  if (form) form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const v = (id) => $('#' + id).value, button = $('.btn[type=submit]', form); button.disabled = true; status('');
+    try {
+      const { role } = roles.length
+        ? await api('register', { role: roles.find((r) => r.checked).value, name: v('fullname'), org: v('org'), email: v('email'), password: v('password'), phone: v('phone'), address: v('address'), area: v('site-area'), method: v('method'), capacity: v('capacity'), accepts: $$('[name=accepts]:checked').map((c) => c.value) })
+        : await api('login', { email: v('email'), password: v('password') });
+      location.href = next() || home[role] || 'index.html';
+    } catch (err) { status(err.message); button.disabled = false; }
+  });
+  // Someone already logged in sees their account instead of the form.
+  if (form && S.me) {
+    form.innerHTML = `<h1>Hello, ${esc(S.me.name)}</h1><dl><div><dt>Account type</dt><dd>${{ kitchen: 'Kitchen', customer: 'Customer', shelter: 'Animal shelter', composter: 'Composter' }[S.me.role]}</dd></div>${S.me.org ? `<div><dt>Name shown to others</dt><dd>${esc(S.me.org)}</dd></div>` : ''}<div><dt>Email</dt><dd>${esc(S.me.email)}</dd></div><div><dt>Address</dt><dd>${esc(S.me.address)}, ${esc(S.me.area)}</dd></div></dl>
+      <div class="submit"><a class="btn" href="orders.html">See orders</a><button class="btn line" type="button" id="logout">Log out</button></div>`;
+    $('#logout').addEventListener('click', async () => { try { await api('logout', {}); cart = {}; save('cart', cart); location.href = 'index.html'; } catch (err) { toast(err.message); } });
   }
-  // Only the public listing is kept (name, area, method, waste, capacity). Never the password, email, phone or address.
-  const listSite = () => {
-    const accepts = $$('[name=accepts]:checked').map((c) => c.value);
-    if (!accepts.length) { $('.status').textContent = 'Choose at least one kind of waste you accept.'; return; }
-    const method = $('#method').value, [x, y] = AREAS[$('#site-area').value];
-    const site = { id: 'r' + Date.now(), name: $('#org').value.trim(), method, accepts, kg: Math.max(1, +$('#capacity').value || 1), x: x + .3, y: y - .2, img: (COMPOSTERS.find((c) => c.method === method) || COMPOSTERS[0]).img };
-    if (!site.name) { $('.status').textContent = 'Enter your site name.'; return; }
-    sites.unshift(site);
-    if (!save('sites', sites)) { sites.shift(); $('.status').textContent = 'Your browser is blocking storage, so the site could not be listed.'; return; }
-    location.href = 'compost.html?listed=1';
-  };
+
+  // ---------- Leaderboard ----------
+  if ($('#ranks')) {
+    const draw = async () => {
+      const { rows } = await api('leaderboard'), top = rows[0]?.meals || 1;
+      $('#ranks').innerHTML = rows.map((r, i) => `<li><strong>${i + 1}</strong><b>${esc(r.name)}</b><span>${r.meals} ${r.meals === 1 ? 'meal' : 'meals'}, ${r.meals * 2} points</span><div class="bar"><i style="width:${r.meals / top * 100}%"></i></div></li>`).join('') || '<li class="empty"><p>No meals handed over yet this month. The first kitchen to do it takes the top spot.</p></li>';
+    };
+    draw().catch((e) => { $('#ranks').innerHTML = `<li class="empty"><p>${esc(e.message)}</p></li>`; });
+  }
 
   // ---------- Decompose ----------
   if ($('#sites')) {
     let kind = '';
     $('#kinds').innerHTML = WASTE.map((w) => `<button type="button" data-kind="${esc(w)}" aria-pressed="false">${esc(w)}</button>`).join('');
     const draw = () => {
-      const list = composters().filter((c) => !kind || c.accepts.includes(kind));
+      const list = composters().filter((c) => (c.listed || c.own) && (!kind || c.accepts.includes(kind)));
       $('#sites').innerHTML = list.map((c) => `<article class="site"><img src="${src(c.img, 600)}" alt="" loading="lazy"><div><h3>${esc(c.name)}</h3><p>${esc(c.method)}, ${c.km.toFixed(1)} km from ${area}</p>
         <dl><div><dt>Accepts</dt><dd>${c.accepts.map(esc).join(', ')}</dd></div><div><dt>Takes up to</dt><dd>${c.kg.toLocaleString('en-IN')} kg a day</dd></div></dl>
-        <div class="row"><a class="btn" href="kitchen.html?state=compost&amp;to=${encodeURIComponent(c.id)}">Send food waste</a>${c.own ? `<button class="btn line" type="button" data-unlist="${esc(c.id)}">Remove my listing</button>` : ''}</div></div></article>`).join('') || '<div class="empty"><p>No registered site takes this yet.</p><a class="btn" href="register.html?role=compost">Register a site</a></div>';
+        <div class="row">${c.own ? `<button class="btn line" type="button" data-list="${c.listed ? '' : 1}">${c.listed ? 'Hide my site' : 'List my site again'}</button>` : `<a class="btn" href="kitchen.html?state=compost&amp;to=${encodeURIComponent(c.id)}">Send food waste</a>`}</div></div></article>`).join('') || '<div class="empty"><p>No registered site takes this yet.</p><a class="btn" href="register.html?role=composter">Register a site</a></div>';
       $('#site-n').textContent = `${list.length} ${list.length === 1 ? 'site' : 'sites'}`;
       $$('[data-kind]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.kind === kind));
       const waste = all().filter((l) => l.type === 'compost' && (!kind || l.waste === kind)).sort((a, b) => (!!b.rescue - !!a.rescue) || a.ends - b.ends);
@@ -455,22 +520,11 @@
       tick();
     };
     $('#kinds').addEventListener('click', (e) => { const b = e.target.closest('[data-kind]'); if (b) { kind = kind === b.dataset.kind ? '' : b.dataset.kind; draw(); } });
-    $('#sites').addEventListener('click', (e) => { const b = e.target.closest('[data-unlist]'); if (b) { sites = sites.filter((c) => c.id !== b.dataset.unlist); save('sites', sites); draw(); toast('Your listing is removed.'); } });
+    $('#sites').addEventListener('click', async (e) => { const b = e.target.closest('[data-list]'); if (b) try { await api('site', { listed: !!b.dataset.list }); await reload(); draw(); toast(b.dataset.list ? 'Your site is listed.' : 'Your site is hidden from the list.'); } catch (err) { toast(err.message); } });
+    redraw.push(draw);
     areaSel.addEventListener('change', draw);
     draw();
-    if (new URLSearchParams(location.search).get('listed')) { toast('Your site is listed.'); history.replaceState(null, '', 'compost.html'); }
   }
 
-  // CONNECT YOUR BACKEND HERE. Until then nothing typed into these forms is sent or stored.
-  const form = $('form[data-form]');
-  if (form) form.addEventListener('submit', (e) => { e.preventDefault(); if ($('[name=role]:checked')?.value === 'compost') return listSite(); $('.status').textContent = 'Accounts are not connected yet, so nothing was sent.'; });
-
-  // Numbers count up.
-  $$('[data-count]').forEach((el) => {
-    const end = +el.dataset.count, pre = el.dataset.pre || '', post = el.dataset.post || '', put = (n) => { el.textContent = pre + n.toLocaleString('en-IN') + post; };
-    if (calm || document.hidden) return put(end);
-    const t0 = performance.now(), run = (t) => { const k = Math.min(1, Math.max(0, t - t0) / 900); put(Math.round(end * (1 - (1 - k) ** 3))); if (k < 1) requestAnimationFrame(run); };
-    requestAnimationFrame(run);
-  });
   refresh(); tick();
-}
+})();
